@@ -53,6 +53,7 @@ const REGRAS = {
   CALCULO: {g:'Documentos', t:'Imposto diferente de base × alíquota', e:'A diferença passa do arredondamento.', c:'', s:'aviso'},
 
   RECEITA: {g:'Apuração', t:'Código de receita vazio ou repetido (M205/M605)', e:'Cada linha do M205 e do M605 precisa do código de receita da DCTF, sem repetir.', c:'Soma no registro do mesmo campo que já tem código. O total a recolher não muda.', d:true, s:'erro'},
+  CREDITO: {g:'Apuração', t:'Crédito diferente de base × alíquota (M100/M500)', e:'Pelo guia, o VL_CRED é a base vezes a alíquota dividida por 100. O sistema somou o crédito item a item e o arredondamento gerou diferença de centavos.', c:'Recalcula o crédito e ajusta em cascata o crédito disponível, o descontado, o saldo, o M200/M600 e o M205/M605. Isso muda o valor a recolher.', d:true, s:'erro'},
   APURA:   {g:'Apuração', t:'Apuração não fecha', e:'O valor não corresponde ao cálculo previsto no guia.', c:'', s:'erro'},
   LC224:   {g:'Apuração', t:'Ajuste da LC 224/2025 sem o C110', e:'A Nota Técnica 12/2026 pede a informação complementar no C110 dos documentos sujeitos à redução linear.', c:'', s:'aviso'}
 };
@@ -558,6 +559,34 @@ function processar(bytes, regras, op) {
   const primeiro = r => linhas.find(l => l.f[0] === r && !l.des);
   const dif = (l, nm, esperado, porque, tol) => { if (Math.abs(cent(G(l, nm)) - esperado) > (tol || 0)) nota('APURA', l, nm, porque + ' = ' + brl(esperado), G(l, nm), reais(esperado) + ' (esperado)', 0); };
   if (tipo === 'contrib') {
+    /* crédito = base × alíquota, com efeito em cascata até o DARF */
+    for (const [C, A, D, nome] of [['M100', 'M200', 'M205', 'PIS'], ['M500', 'M600', 'M605', 'Cofins']]) {
+      let mudou = false;
+      for (const l of linhas) {
+        if (l.f[0] !== C || l.des) continue; const f = l.f;
+        if (/^(109|\d08)$/.test(f[1]) && f[1] !== '108' || f[2] === '1') continue;
+        const q = num(f[5]), aq = num(f[6]), esp = q && aq ? Math.round(q * aq * 100) : Math.round(cent(f[3]) * num(f[4]) / 100);
+        if (!f[3] && !q) continue;
+        if (esp === cent(f[7])) continue;
+        const ok = ligada('CREDITO');
+        nota('CREDITO', l, 'VL_CRED', nome + ': ' + (q && aq ? 'quantidade × alíquota' : brl(cent(f[3])) + ' × ' + f[4] + '%') + ' = ' + brl(esp), f[7], ok ? reais(esp) : reais(esp) + ' (esperado)', ok);
+        if (!ok) continue;
+        f[7] = reais(esp);
+        const disp = esp + cent(f[8]) - cent(f[9]) - cent(f[10]); f[11] = reais(disp);
+        const desc = f[12] === '0' ? disp : Math.min(cent(f[13]), disp); f[13] = reais(desc); f[14] = reais(disp - desc);
+        if (disp - desc > 0) nota('CREDITO', l, 'SLD_CRED', 'Sobrou saldo credor. Confira o controle de créditos (1100/1500)', '', reais(disp - desc), 0, 'aviso');
+        mudou = true;
+      }
+      if (!mudou) continue;
+      const g = linhas.find(l => l.f[0] === A && !l.des); if (!g) continue;
+      const v = i => cent(g.f[i]), antes = v(12);
+      const td = linhas.filter(l => l.f[0] === C && !l.des).reduce((s, l) => s + cent(l.f[13]), 0);
+      g.f[2] = reais(td); g.f[4] = reais(Math.max(v(1) - v(2) - v(3), 0)); g.f[7] = reais(Math.max(v(4) - v(5) - v(6), 0)); g.f[12] = reais(v(7) + v(11));
+      nota('CREDITO', g, 'VL_TOT_CONT_REC', nome + ' a recolher recalculado com o crédito corrigido', reais(antes), g.f[12], 1);
+      const ds = linhas.filter(l => l.f[0] === D && l.f[1] === '08' && !l.des);
+      if (ds.length === 1) { const de = ds[0].f[3]; ds[0].f[3] = g.f[7]; if (de !== g.f[7]) nota('CREDITO', ds[0], 'VL_DEBITO', 'Valor do DARF ajustado (código ' + ds[0].f[2] + ')', de, g.f[7], 1); }
+      else if (ds.length > 1) nota('CREDITO', g, 'VL_CONT_NC_REC', 'Há mais de um ' + D + ' do campo 08. Distribua a diferença entre eles', '', g.f[7], 0);
+    }
     for (const [a, t, X] of [['2', 'PIS', '1'], ['6', 'COFINS', '5']]) {
       const g = linhas.filter(l => l.f[0] === 'M' + a + '00' && !l.des)[0];
       if (g) {
