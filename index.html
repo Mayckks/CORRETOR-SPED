@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Corretor SPED ATS</title>
+<meta name="claude:search" content="Corretor SPED ATS, desenvolvido por Mayck Santos. Aplicativo que valida e corrige arquivos SPED Fiscal (EFD ICMS/IPI) e EFD-Contribuições. A pessoa abre o .txt, vê os erros por bloco, liga ou desliga cada correção, edita linhas pendentes e baixa o arquivo corrigido. Tela branca com mapa dos blocos do arquivo e números grandes. Também conhecido como validador de SPED, corretor de EFD ou pré-validador do PVA.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap">
+<style>
+/* VOICE trabalho, ferramenta de suporte fiscal
+   IDEA relatório de auditoria: o número que falta resolver vem primeiro
+   PICTURE o próprio arquivo desenhado bloco a bloco, com erros e correções em cada um
+   COLOUR branco, tinta, amarelo só atrás do número-chave; vermelho e verde só para estado
+   TYPE Manrope
+   LAYOUT topo com arquivo e ações, mapa na largura toda, lista de achados embaixo */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#eef1f4);--mut:light-dark(#52606d,#a3afba);--lin:light-dark(#d5dbe1,#313a43);--pan:light-dark(#f1f4f6,#1a2027);--key:#ffd84a;--err:light-dark(#b3261e,#ff8f86);--ok:light-dark(#1b6e43,#6fd39d);--av:light-dark(#7a5200,#f0c15a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip;padding-bottom:96px}
+.w{max-width:1240px;margin:auto;padding-inline:max(16px,3vw)}
+h1,h2,h3,p{margin:0}h1{font-size:32px;line-height:1.05;letter-spacing:-.02em}h2{font-size:20px;line-height:1.25}
+small,.s{font-size:14px;color:var(--mut)}
+button,.bt{font:600 16px/1.2 Manrope,system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--ink);border-radius:6px;min-height:44px;padding:10px 16px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+button:hover,.bt:hover{background:var(--pan)}button.p,.bt.p{background:var(--ink);color:var(--bg)}button.p:hover,.bt.p:hover{opacity:.86}button:disabled{opacity:.45;cursor:default}
+td button.l{margin-block:-12px}button.l{border:0;background:none;padding:0 4px;text-decoration:underline;text-underline-offset:3px;font-size:14px}
+:focus-visible{outline:3px solid #3a7bd5;outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding-block:24px 16px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.arq{display:flex;flex-wrap:wrap;gap:4px 28px;padding-block:12px;border-block:1px solid var(--lin)}
+.arq b{display:block;font-weight:600;overflow-wrap:anywhere}
+.solta{outline:4px dashed var(--ink);outline-offset:-10px}
+.faixa{background:var(--pan);padding:10px 14px;border-radius:6px;margin-top:12px;font-size:15px}
+.faixa.e{color:var(--err);font-weight:600}
+</style>
+<header class="w">
+  <div class="top">
+    <div><h1>Corretor SPED ATS</h1><p class="s">SPED Fiscal e Contribuições. O arquivo é processado só no seu navegador. Desenvolvido por Mayck Santos.</p></div>
+    <div class="acts"><button id="instalar" hidden>Instalar no computador</button><label class="bt p" for="arquivo" tabindex="0" id="abrir">Abrir arquivo .txt</label><input type="file" id="arquivo" accept=".txt,text/plain" hidden></div>
+  </div>
+  <div class="arq" id="dados" aria-live="polite"><span class="s">Carregando as regras…</span></div>
+  <div id="recados"></div>
+</header>
+
+<style>
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,auto)) minmax(0,1fr);gap:12px 36px;align-items:end;padding-block:24px 20px}
+.nums strong{display:block;font-size:clamp(34px,6vw,52px);line-height:1.05;letter-spacing:-.02em;font-weight:700;white-space:nowrap}
+.key strong{background:var(--key);color:#101418;padding:2px 14px;width:max-content;margin-bottom:4px}
+.val{display:flex;flex-wrap:wrap;gap:4px 24px;justify-content:flex-end;text-align:right}.val b{display:block;font-size:20px;font-weight:600;white-space:nowrap}
+.mapa{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px}
+.bl{display:grid;gap:2px;text-align:left;justify-content:stretch;align-content:start;border:1px solid var(--lin);border-radius:4px;padding:10px;min-height:132px;background:var(--pan)}
+.bl b{font-size:32px;line-height:1}.bl i{font-style:normal;font-size:13px;font-weight:500;color:var(--mut);white-space:nowrap}
+.bl .bar{display:grid;gap:3px;align-self:end;margin-top:8px;font-size:13px;font-weight:600}
+.bl.e{border-color:var(--err);border-width:2px;padding:9px}.bl .er{color:var(--err)}.bl .av{color:var(--av)}.bl .ok{color:var(--ok)}
+.bl.vz{background:none}.bl.vz b{color:var(--mut)}.bl[aria-pressed=true]{background:var(--ink);border-color:var(--ink)}.bl[aria-pressed=true] *{color:var(--bg)}
+@media(max-width:900px){.mapa{grid-template-columns:repeat(5,minmax(0,1fr))}.bl{min-height:112px}.nums{grid-template-columns:repeat(3,minmax(0,1fr))}.val{grid-column:1/-1;justify-content:flex-start;text-align:left}}
+@media(max-width:600px){.nums{gap:12px}.key strong{padding-inline:8px}.bl{padding:6px;min-height:100px}.bl.e{padding:5px}.bl b{font-size:20px}}
+</style>
+<section class="w" id="painel" hidden>
+  <div class="nums">
+    <div class="key"><strong id="nErro">0</strong><span id="rErro">para resolver</span></div>
+    <div><strong id="nAviso">0</strong><span>avisos</span></div>
+    <div><strong id="nOk">0</strong><span>corrigidos</span></div>
+    <div class="val" id="valores"></div>
+  </div>
+  <div class="mapa" id="mapa" role="group" aria-label="Blocos do arquivo. Toque para filtrar"></div>
+</section>
+
+<style>
+.filtros{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding-block:28px 8px}
+.abas{display:flex;flex-wrap:wrap;gap:4px}.abas button{border-color:transparent;min-height:44px;padding-inline:12px}.abas button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+input[type=search],.campo input{font:16px Manrope,system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--mut);border-radius:6px;min-height:44px;padding:8px 12px;width:100%}
+.filtros input{max-width:300px}
+.g{margin-top:20px}.g>h2{padding-bottom:6px;border-bottom:2px solid var(--ink)}
+.r{border-bottom:1px solid var(--lin);padding-block:12px}
+.rc{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 20px;align-items:center}
+.rt{border:0;background:none!important;padding:0;text-align:left;display:block;width:100%;min-height:44px}
+.rt span{display:block;font-weight:500;font-size:14px;color:var(--mut);line-height:1.4;margin-top:2px}
+.tag{font-size:14px;font-weight:600;white-space:nowrap;margin-right:10px}.er{color:var(--err)}.av{color:var(--av)}.ok{color:var(--ok)}
+.sw{display:inline-flex;gap:10px;align-items:center;font-size:14px;font-weight:600;cursor:pointer;min-height:44px;white-space:nowrap}
+.sw input{appearance:none;width:44px;height:26px;border-radius:13px;background:var(--mut);position:relative;margin:0;cursor:pointer;transition:background .15s;flex:none}
+.sw input::after{content:"";position:absolute;width:20px;height:20px;border-radius:50%;background:#fff;top:3px;left:3px;transition:left .15s}.sw input:checked{background:var(--ok)}.sw input:checked::after{left:21px}
+.sw input:disabled{opacity:.5}
+.fx{background:var(--pan);border-radius:6px;padding:8px 12px;font-size:14px;margin:8px 0}
+table{border-collapse:collapse;width:100%;font-size:14px}th{text-align:left;font-weight:600;color:var(--mut);padding:6px 12px 6px 0;white-space:nowrap}td{border-top:1px solid var(--lin);padding:7px 12px 7px 0;vertical-align:top;overflow-wrap:anywhere}
+td.n{white-space:nowrap;font-variant-numeric:tabular-nums}.de{color:var(--mut)}td:last-child,th:last-child{padding-right:0;text-align:right}
+.nada{padding:36px 0;text-align:center}.nada h2{margin-bottom:4px}
+@media(max-width:600px){.rc{grid-template-columns:1fr}.filtros input{max-width:none}thead{display:none}tr{display:grid;padding-block:8px;border-top:1px solid var(--lin)}td{border:0;padding:2px 0}td:empty{display:none}td:last-child{text-align:left}td[data-l]::before{content:attr(data-l) ": ";color:var(--mut)}}
+</style>
+<main class="w" id="lista" hidden>
+  <div class="filtros"><div class="abas" id="abas" role="group" aria-label="Situação"></div><input type="search" id="busca" placeholder="Registro, campo ou linha" aria-label="Buscar por registro, campo ou linha"></div>
+  <div id="achados"></div>
+</main>
+
+<style>
+.sobre{margin-top:48px;background:var(--pan);padding-block:32px}
+.sobre .w{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:24px 40px}.sobre p,.sobre ul{font-size:15px;margin:6px 0 0}.sobre ul{padding-left:18px}.sobre a{color:inherit}
+.cred{padding-block:20px;border-top:1px solid var(--lin);font-size:15px}.cred p{margin:0}
+.pe{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--ink);padding-block:12px;z-index:5}
+.pe .w{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}.pe p{font-size:15px;flex:1 1 260px}
+dialog{border:1px solid var(--ink);border-radius:8px;background:var(--bg);color:var(--ink);width:min(860px,calc(100vw - 24px));max-height:88vh;padding:20px;overflow:auto}dialog::backdrop{background:#101418aa}
+.campos{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:10px 16px;margin:16px 0}.campo label{font-size:13px;font-weight:600;display:block}.campo.alvo input{border:2px solid var(--err)}
+.fim{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}
+@media(max-width:600px){.pe p{display:none}.pe .acts{width:100%}.pe .acts>*{flex:1}}
+</style>
+<section class="sobre"><div class="w">
+  <div><h2>Regras em uso</h2><ul id="versoes"></ul><p class="s" id="conferido"></p></div>
+  <div><h2>O que fica para o validador oficial</h2><p>Este app é uma pré-validação. O PVA e o PGE da Receita continuam sendo a palavra final, inclusive para assinar e transmitir.</p><p>Não são conferidas aqui as tabelas de ajuste de cada SEFAZ (5.1.1, 5.2 e 5.3), os códigos de município, a inscrição estadual e parte das regras dos blocos G, H, K e 1.</p></div>
+  <div><h2>O que nunca é mudado sozinho</h2><p>CFOP, CST, alíquota, base e imposto de um documento. Quando o erro envolve esses dados o app aponta a linha e você decide, de preferência com o contador.</p></div>
+</div></section>
+<footer class="cred"><div class="w"><p>Corretor SPED ATS · Desenvolvido por <b>Mayck Santos</b></p></div></footer>
+<div class="pe" id="pe" hidden><div class="w"><p id="sit"></p><div class="acts"><button id="copiar">Copiar relatório</button><button class="p" id="baixar">Baixar corrigido</button></div></div></div>
+<dialog id="dlg" aria-labelledby="dt"><form method="dialog" id="fm"><h2 id="dt"></h2><p class="s" id="ds"></p><div class="campos" id="dc"></div><div class="fim"><button type="button" id="excluir">Excluir linha</button><span class="acts"><button type="button" id="fechar">Cancelar</button><button class="p" type="submit">Salvar e validar</button></span></div></form></dialog>
+
+<script src="motor.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id), M = window.MotorSped, CAT = M.REGRAS;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const mil = n => Number(n).toLocaleString('pt-BR');
+const data = s => /^\d{8}$/.test(s || '') ? s.slice(0, 2) + '/' + s.slice(2, 4) + '/' + s.slice(4) : s;
+const GRUPOS = ['Arquivo', 'Estrutura', 'Campos', 'Cadastros', 'Documentos', 'Apuração'];
+let regras = null, bytes = null, nome = '', exemplo = false, R = null, aba = 'erro', bloco = '', op = {regras: {}, edicoes: {}}, aberta = new Set(), mais = {}, seq = 0, W = null, editando = 0, downloads = null;
+try { op.regras = JSON.parse(localStorage.getItem('sped-regras') || '{}'); } catch (e) { op.regras = {}; }
+const recado = (t, e) => { $('recados').innerHTML = t ? `<p class="faixa ${e ? 'e' : ''}" role="status">${esc(t)}</p>` : ''; };
+
+async function inicia() {
+  try { regras = await (await fetch('regras.json')).json(); } catch (e) { $('dados').textContent = ''; recado('Não consegui carregar as regras. Recarregue a página.', 1); return; }
+  try { const t = await (await fetch('motor.js')).text(); W = new Worker(URL.createObjectURL(new Blob([t], {type: 'text/javascript'}))); W.onmessage = resposta; W.onerror = () => { W = null; if (bytes) roda(); }; W.postMessage({regras, linha: 0, so: 1, op: null, id: -1}); } catch (e) { W = null; }
+  const a = regras.icms, b = regras.contrib, vs = a.versoes.map(v => v[0] + ' (' + v[1].slice(4) + ')').join(', ');
+  $('versoes').innerHTML = `<li>SPED Fiscal: ${esc(a.validador)}, ${esc(a.guia)}, leiautes ${esc(vs)}</li><li>Contribuições: ${esc(b.validador)}, ${esc(b.guia)}, leiaute 006</li>`;
+  const d = regras.conferido.split('-'), dias = Math.floor((Date.now() - new Date(+d[0], d[1] - 1, +d[2])) / 864e5);
+  $('conferido').textContent = 'Versões conferidas em ' + d.reverse().join('/') + (dias > 45 ? '. Já faz ' + dias + ' dias: confira se saiu versão nova no portal do SPED.' : '.');
+  try { const r = await fetch('exemplo.txt'); if (!bytes) { bytes = new Uint8Array(await r.arrayBuffer()); nome = 'exemplo.txt'; exemplo = true; roda(1); } } catch (e) { $('dados').innerHTML = '<span class="s">Abra um arquivo .txt para começar.</span>'; }
+}
+function roda(novo) {
+  const id = ++seq; $('baixar').disabled = true; $('sit').textContent = 'Validando…';
+  if (novo) $('dados').innerHTML = `<span><small>Arquivo</small><b>${esc(nome)}</b></span><span><small>Situação</small><b>Validando ${mil(Math.round(bytes.length / 1024))} KB…</b></span>`;
+  if (W) W.postMessage({id, op, bytes: novo || !W.tem ? bytes.slice().buffer : undefined}), W.tem = 1;
+  else setTimeout(() => { let r; try { r = {id, r: M.processar(bytes, regras, op)}; } catch (e) { r = {id, erro: String(e.message || e)}; } resposta({data: r}); }, 30);
+}
+function resposta(ev) {
+  const m = ev.data; if (m.id !== seq) return;
+  if (m.erro || m.r.fatal) { R = null; for (const i of ['painel', 'lista', 'pe']) $(i).hidden = true; $('dados').innerHTML = `<span><small>Arquivo</small><b>${esc(nome)}</b></span>`; recado(m.erro ? 'O arquivo tem algo que o app não soube ler: ' + m.erro : m.r.fatal, 1); return; }
+  const antes = R; R = m.r; if (!antes) aba = R.res.erro ? 'erro' : R.res.aviso ? 'aviso' : 'ok';
+  recado(exemplo ? 'Este é um arquivo de exemplo, com empresa fictícia. Abra o seu ou arraste para cá.' : R.info.antiga ? 'Período anterior aos leiautes carregados: a quantidade de campos vira só aviso.' : '');
+  for (const i of ['painel', 'lista', 'pe']) $(i).hidden = false; $('baixar').disabled = false; desenha();
+}
+function desenha() {
+  const I = R.info, s = R.res, ne = Object.keys(op.edicoes).length;
+  $('dados').innerHTML = [['Empresa', I.empresa], ['CNPJ', I.cnpj], ['Escrituração', I.nome], ['Período', data(I.dini) + ' a ' + data(I.dfin)], ['Leiaute', I.versao], ['Linhas', mil(I.linhas)], ['Arquivo', nome]].map(x => `<span><small>${x[0]}</small><b>${esc(x[1])}</b></span>`).join('');
+  $('nErro').textContent = mil(s.erro); $('nAviso').textContent = mil(s.aviso); $('nOk').textContent = mil(s.corrigido); $('rErro').textContent = s.erro ? 'para resolver' : 'erros pendentes';
+  $('valores').innerHTML = I.resumo.map(x => `<span><small>${esc(x[0])}</small><b>${esc(x[1])}</b></span>`).join('');
+  $('mapa').style.gridTemplateColumns = '';
+  $('mapa').innerHTML = I.blocos.map(b => { const m = I.mapa[b.b] || {ok: 0, erro: 0, aviso: 0}; return `<button class="bl ${m.erro ? 'e' : ''} ${b.n > 2 ? '' : 'vz'}" data-b="${b.b}" aria-pressed="${bloco === b.b}" aria-label="Bloco ${b.b}, ${b.n} linhas, ${m.erro} erros, ${m.aviso} avisos, ${m.ok} corrigidos"><b>${b.b}</b><i>${mil(b.n)} lin.</i><span class="bar">${m.erro ? `<span class="er">${mil(m.erro)} erro${m.erro > 1 ? 's' : ''}</span>` : ''}${m.aviso ? `<span class="av">${mil(m.aviso)} aviso${m.aviso > 1 ? 's' : ''}</span>` : ''}${m.ok ? `<span class="ok">${mil(m.ok)} ok</span>` : ''}</span></button>`; }).join('');
+  $('abas').innerHTML = [['erro', 'Para resolver', s.erro], ['aviso', 'Avisos', s.aviso], ['ok', 'Corrigidos', s.corrigido]].map(a => `<button data-a="${a[0]}" aria-pressed="${aba === a[0]}">${a[1]} ${mil(a[2])}</button>`).join('');
+  $('sit').innerHTML = (s.erro ? `Ainda há <b>${mil(s.erro)}</b> para resolver.` : 'Nenhum erro pendente nas regras do app.') + ` Valide no ${esc(I.validador)} antes de transmitir.` + (ne ? ` <button class="l" id="desf">Desfazer ${ne} edição${ne > 1 ? 'es' : ''}</button>`.replace('ediçãoes', 'edições') : '');
+  lista();
+}
+const passa = (x, q) => (aba === 'ok' ? x.ok : !x.ok && x.g === aba) && (!bloco || (x.reg || x.campo || '')[0] === bloco) && (!q || x.reg.toLowerCase().includes(q) || x.campo.toLowerCase().includes(q) || String(x.l) === q || x.msg.toLowerCase().includes(q));
+function lista() {
+  const q = $('busca').value.trim().toLowerCase(); let h = '', tot = 0;
+  for (const g of GRUPOS) {
+    let hg = '';
+    for (const id in CAT) {
+      const c = CAT[id], a = R.achados[id]; if (c.g !== g || !a) continue;
+      const n = aba === 'ok' ? a.ok : a[aba]; if (!n) continue;
+      const it = a.itens.filter(x => passa(x, q)); if (!it.length) continue; tot++;
+      const ab = aberta.has(id) || aberta.size === 0 && tot === 1, lim = mais[id] || 25;
+      const lig = c.c ? (id in op.regras ? op.regras[id] : typeof c.d === 'string' ? c.d === R.info.tipo : !!c.d) : false;
+      hg += `<article class="r"><div class="rc"><button class="rt" data-r="${id}" aria-expanded="${ab}"><b class="tag ${aba === 'erro' ? 'er' : aba === 'aviso' ? 'av' : 'ok'}">${mil(n)}</b>${esc(c.t)}<span>${esc(c.e)}</span></button>${c.c ? `<label class="sw"><input type="checkbox" id="sw-${id}" data-s="${id}" ${lig ? 'checked' : ''} ${c.fixo ? 'disabled' : ''}>${c.fixo ? 'Sempre corrige' : 'Corrigir'}</label>` : '<span class="s">Correção manual</span>'}</div>`;
+      if (ab) hg += (c.c ? `<p class="fx">${lig ? 'Correção ligada. ' : 'Correção desligada. '}${esc(c.c)}</p>` : '') + `<table><thead><tr><th>Linha</th><th>Registro</th><th>Campo</th><th>O que houve</th><th>Estava</th><th>${aba === 'ok' ? 'Ficou' : 'Sugestão'}</th><th></th></tr></thead><tbody>` +
+        it.slice(0, lim).map(x => `<tr><td class="n" data-l="Linha">${x.l ? mil(x.l) : ''}</td><td class="n">${esc(x.reg)}</td><td>${esc(x.campo)}</td><td>${esc(x.msg)}</td><td class="de" ${x.de ? 'data-l="Estava"' : ''}>${esc(x.de)}</td><td ${x.para ? `data-l="${aba === 'ok' ? 'Ficou' : 'Sugestão'}"` : ''}>${esc(x.para)}</td><td>${x.l && aba !== 'ok' ? `<button class="l" data-e="${x.l}" data-c="${esc(x.campo)}">Editar</button>` : ''}</td></tr>`).join('') + '</tbody></table>' +
+        (it.length > lim ? `<button class="l" data-m="${id}" style="min-height:44px">Mostrar mais (${mil(it.length - lim)})</button>` : a.n > a.itens.length ? `<p class="s" style="padding-top:8px">Lista limitada às primeiras ${mil(a.itens.length)} ocorrências de ${mil(a.n)}.</p>` : '');
+      hg += '</article>';
+    }
+    if (hg) h += `<section class="g"><h2>${g}</h2>${hg}</section>`;
+  }
+  $('achados').innerHTML = h || `<div class="nada"><h2>${q || bloco ? 'Nada com esse filtro' : aba === 'erro' ? 'Nenhum erro pendente' : aba === 'aviso' ? 'Nenhum aviso' : 'Nada precisou de correção'}</h2><p class="s">${q || bloco ? 'Limpe a busca ou toque de novo no bloco marcado.' : aba === 'erro' ? 'Baixe o arquivo e valide no programa da Receita.' : ''}</p></div>`;
+}
+function editar(l, campo) {
+  editando = l; const t = l in op.edicoes && op.edicoes[l] !== null ? op.edicoes[l] : M.linhaOriginal(bytes, l), f = t.trim().replace(/^\||\|$/g, '').split('|'), D = regras[R.info.tipo].reg[f[0]];
+  $('dt').textContent = 'Linha ' + mil(l) + ', registro ' + f[0]; $('ds').textContent = (D ? D.t + '. ' : '') + 'Conteúdo original, antes das correções automáticas.';
+  const n = Math.max(f.length, D ? D.f.filter(c => !c[7] || c[7] <= +R.info.versao).length : 0);
+  $('dc').innerHTML = Array.from({length: n}, (_, i) => { const c = D && D.f[i], nm = c ? c[0] : 'Campo a mais'; return `<div class="campo ${nm === campo ? 'alvo' : ''}"><label for="c${i}">${String(i + 1).padStart(2, '0')} ${esc(nm)}</label><input id="c${i}" value="${esc(f[i] || '')}" autocomplete="off" ${i ? '' : 'readonly'}></div>`; }).join('');
+  $('dlg').showModal(); const al = $('dc').querySelector('.alvo input'); if (al) al.focus();
+}
+function carrega(file) {
+  if (!file) return; if (file.size > 400e6) { recado('Arquivo com mais de 400 MB. É grande demais para abrir no navegador.', 1); return; }
+  const rd = new FileReader(); rd.onload = () => { bytes = new Uint8Array(rd.result); nome = file.name; exemplo = false; op.edicoes = {}; bloco = ''; aberta.clear(); mais = {}; $('busca').value = ''; R = null; roda(1); }; rd.onerror = () => recado('Não consegui ler o arquivo. Feche-o em outros programas e tente de novo.', 1); rd.readAsArrayBuffer(file);
+}
+function relatorio() {
+  const I = R.info, L = [`RELATÓRIO CORRETOR SPED ATS`, `Desenvolvido por Mayck Santos`, `${I.nome} | ${I.empresa} | CNPJ ${I.cnpj}`, `Período ${data(I.dini)} a ${data(I.dfin)} | Leiaute ${I.versao} | Arquivo ${nome}`, `Pendentes: ${R.res.erro} | Avisos: ${R.res.aviso} | Corrigidos: ${R.res.corrigido}`];
+  for (const [k, t] of [['erro', 'PARA RESOLVER'], ['aviso', 'AVISOS'], ['ok', 'CORRIGIDOS']]) {
+    const p = []; for (const id in CAT) { const a = R.achados[id]; if (!a) continue; const n = a[k]; if (!n) continue; p.push(`- ${CAT[id].t} (${n})`); a.itens.filter(x => k === 'ok' ? x.ok : !x.ok && x.g === k).slice(0, 5).forEach(x => p.push(`    ${x.l ? 'Linha ' + x.l + ', ' : ''}${x.reg} ${x.campo}: ${x.msg}${x.de ? ' | estava: ' + x.de : ''}${x.para ? ' | ' + (k === 'ok' ? 'ficou: ' : '') + x.para : ''}`)); if (n > 5) p.push(`    e mais ${n - 5}`); }
+    if (p.length) L.push('', t, ...p);
+  }
+  return L.join('\n');
+}
+async function baixar() {
+  const fn = nome.replace(/\.txt$/i, '').replace(/[^\p{L}\p{N} ._-]/gu, '') + '_CORRIGIDO.txt', b = new Blob([R.saida], {type: 'text/plain'});
+  try {
+    if (downloads) await downloads.save({filename: fn, data: b});
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = fn; document.body.append(a); a.click(); a.remove(); }
+  } catch (e) { recado('O arquivo não foi salvo. Toque em Baixar corrigido de novo e confirme.', 1); scrollTo(0, 0); }
+}
+$('arquivo').onchange = e => { carrega(e.target.files[0]); e.target.value = ''; };
+$('abrir').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('arquivo').click(); } };
+addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('solta'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('solta'); });
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('solta'); carrega(e.dataTransfer.files[0]); });
+$('mapa').onclick = e => { const b = e.target.closest('[data-b]'); if (b) { bloco = bloco === b.dataset.b ? '' : b.dataset.b; const m = R.info.mapa[bloco]; if (m && !m[aba]) aba = m.erro ? 'erro' : m.aviso ? 'aviso' : 'ok'; desenha(); } };
+$('abas').onclick = e => { const b = e.target.closest('[data-a]'); if (b) { aba = b.dataset.a; aberta.clear(); desenha(); } };
+$('busca').oninput = () => R && lista();
+$('achados').onclick = e => {
+  const t = e.target.closest('[data-r]'), ed = e.target.closest('[data-e]'), m = e.target.closest('[data-m]');
+  if (t) { const id = t.dataset.r, est = t.getAttribute('aria-expanded') === 'true'; if (!aberta.size) aberta.add('-'); est ? aberta.delete(id) : aberta.add(id); lista(); $('achados').querySelector(`[data-r="${id}"]`)?.focus(); }
+  if (m) { mais[m.dataset.m] = (mais[m.dataset.m] || 25) + 100; aberta.add(m.dataset.m); lista(); }
+  if (ed) editar(+ed.dataset.e, ed.dataset.c);
+};
+$('achados').onchange = e => { const s = e.target.dataset.s; if (!s) return; op.regras[s] = e.target.checked; try { localStorage.setItem('sped-regras', JSON.stringify(op.regras)); } catch (x) {} roda(); };
+$('fm').onsubmit = e => { e.preventDefault(); op.edicoes[editando] = '|' + [...$('dc').querySelectorAll('input')].map(i => i.value.replace(/\|/g, ' ')).join('|') + '|'; $('dlg').close(); roda(); };
+$('fechar').onclick = () => $('dlg').close();
+$('excluir').onclick = () => { op.edicoes[editando] = null; $('dlg').close(); roda(); };
+$('pe').onclick = e => { if (e.target.id === 'desf') { op.edicoes = {}; roda(); } };
+$('baixar').onclick = baixar;
+$('copiar').onclick = async () => { const b = $('copiar'); try { await navigator.clipboard.writeText(relatorio()); b.textContent = 'Copiado'; } catch (e) { b.textContent = 'Não copiou'; } setTimeout(() => b.textContent = 'Copiar relatório', 1800); };
+if (window.claude?.use) {
+  claude.use('downloads').then(d => { downloads = d; }).catch(() => {});
+  claude.use('desktop').then(async d => { try { if (d?.install && await d.install.state() === 'available') { $('instalar').hidden = false; $('instalar').onclick = () => d.install.request().catch(() => {}); } } catch (e) {} }).catch(() => {});
+}
+inicia();
+}
+</script>
+</body>
+</html>
